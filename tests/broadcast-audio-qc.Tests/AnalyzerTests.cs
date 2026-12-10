@@ -100,6 +100,49 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public void Silence_GapExactlyAtMax_IsNotReported()
+    {
+        var signal = Signals.Concat(Signals.Sine(1000, -20, 2), Signals.Silence(3), Signals.Sine(1000, -20, 2));
+        var det = Signals.Run(new SilenceGapDetector(-60, 3), signal);
+        Assert.Empty(det.Gaps);
+    }
+
+    [Fact]
+    public void Silence_GapJustOverMax_IsReported()
+    {
+        var signal = Signals.Concat(Signals.Sine(1000, -20, 2), Signals.Silence(3.02), Signals.Sine(1000, -20, 2));
+        var det = Signals.Run(new SilenceGapDetector(-60, 3), signal);
+        var gap = Assert.Single(det.Gaps);
+        Assert.Equal(3.02, gap.Value, 3);
+    }
+
+    [Fact]
+    public void Silence_RefinedBoundaries_AreWithinOneMillisecond()
+    {
+        // Audio ends at 2.0037 s (not on a 10 ms window edge) and resumes at 5.0037 s.
+        var signal = RefinedGapSignal();
+        var det = Signals.Run(new SilenceGapDetector(-60, 2, refineBoundaries: true), signal);
+        var gap = Assert.Single(det.Gaps);
+        Assert.InRange(gap.StartSeconds, 2.0037 - 0.001, 2.0037 + 0.001);
+        Assert.InRange(gap.EndSeconds, 5.0037 - 0.001, 5.0037 + 0.001);
+        Assert.InRange(gap.Value, 3.0 - 0.002, 3.0 + 0.002);
+    }
+
+    [Fact]
+    public void Silence_RefinedBoundaries_ExactlyAtMax_IsNotReported()
+    {
+        var det = Signals.Run(new SilenceGapDetector(-60, 3, refineBoundaries: true), RefinedGapSignal());
+        Assert.Empty(det.Gaps);
+    }
+
+    /// <summary>
+    /// 1 kHz at -20 dBFS ending at 2.0037 s, 3 s of digital silence, then the same tone. Cosine phase keeps the
+    /// samples at both edges well above the threshold, so the refined edges fall exactly on the audio boundaries.
+    /// </summary>
+    private static float[] RefinedGapSignal() =>
+        Signals.Concat(Signals.Sine(1000, -20, 2.0037, phase: Math.PI / 2), Signals.Silence(3), Signals.Sine(1000, -20, 2, phase: Math.PI / 2));
+
+    [Fact]
     public void DcOffset_MeasuresMeanPerChannel()
     {
         var signal = Signals.Sine(1000, -20, 1);
