@@ -1,0 +1,31 @@
+name: ebu-r128
+description: EBU R128 broadcast programme delivery (-23 LUFS, -1 dBTP)
+loudness:
+  integrated_target: -23.0
+  integrated_tolerance: 0.5
+  max_true_peak: -1.0
+  severity: error
+format:
+  sample_rates: [48000]
+  channels: [1, 2, 6]
+  min_bit_depth: 24
+  severity: error
+clipping:
+  enabled: true
+  threshold: 0.999
+  min_run: 3
+  severity: error
+silence:
+  enabled: true
+  threshold_db: -70
+  max_gap_seconds: 3
+  ignore_head_tail: true
+  severity: warning
+dc_offset:
+  max_db: -40
+  severity: warning
+phase:
+  min_overall: 0.0
+  min_window: -0.5
+  window_seconds: 1
+  severity: warning
