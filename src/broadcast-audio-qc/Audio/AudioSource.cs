@@ -1,0 +1,396 @@
+using System.Buffers.Binary;
+using System.Text;
+
+namespace BroadcastAudioQc.Audio;
+
+/// <summary>
+/// Streaming reader for WAV, Broadcast Wave (BWF) and RF64 files. Parses the <c>fmt </c>, <c>ds64</c>,
+/// <c>bext</c> and <c>iXML</c> chunks and decodes PCM (8/16/24/32-bit) or IEEE float (32/64-bit) samples to float.
+/// </summary>
+public sealed class AudioSource : IDisposable
+{
+    private const uint UnknownSize = 0xFFFFFFFF;
+    private static readonly Guid PcmSubFormat = new("00000001-0000-0010-8000-00aa00389b71");
+    private static readonly Guid FloatSubFormat = new("00000003-0000-0010-8000-00aa00389b71");
+
+    private readonly Stream _stream;
+    private readonly bool _ownsStream;
+    private byte[] _readBuffer = [];
+    private long _bytesRemaining;
+
+    private AudioSource(Stream stream, bool ownsStream, string name)
+    {
+        _stream = stream;
+        _ownsStream = ownsStream;
+        Name = name;
+        Format = null!;
+        Parse();
+    }
+
+    /// <summary>Gets a display name for the source (file name or caller-supplied label).</summary>
+    public string Name { get; }
+
+    /// <summary>Gets the decoded stream format.</summary>
+    public AudioFormat Format { get; private set; }
+
+    /// <summary>Gets the container type: <c>RIFF</c> or <c>RF64</c>.</summary>
+    public string Container { get; private set; } = "RIFF";
+
+    /// <summary>Gets the BWF metadata, if a <c>bext</c> chunk was present before the audio data (or anywhere, for seekable streams).</summary>
+    public BextMetadata? Bext { get; private set; }
+
+    /// <summary>Gets the raw iXML document, if an <c>iXML</c> chunk was present.</summary>
+    public string? IXml { get; private set; }
+
+    /// <summary>Gets the total number of frames, or <c>null</c> when the length is unknown (streamed input).</summary>
+    public long? TotalFrames { get; private set; }
+
+    /// <summary>Gets the duration in seconds, when known.</summary>
+    public double? DurationSeconds => TotalFrames is { } f ? (double)f / Format.SampleRate : null;
+
+    /// <summary>Opens a file from disk.</summary>
+    public static AudioSource Open(string path)
+    {
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+        try
+        {
+            return new AudioSource(stream, true, Path.GetFileName(path));
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Reads from an arbitrary stream. Non-seekable streams are parsed strictly sequentially.</summary>
+    public static AudioSource FromStream(Stream stream, string name = "stream", bool ownsStream = false)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        return new AudioSource(stream, ownsStream, name);
+    }
+
+    /// <summary>
+    /// Reads up to <paramref name="maxFrames"/> interleaved frames into <paramref name="destination"/>.
+    /// </summary>
+    /// <returns>The number of frames read; 0 at end of data.</returns>
+    public int Read(Span<float> destination, int maxFrames)
+    {
+        var channels = Format.Channels;
+        if (destination.Length < maxFrames * channels)
+        {
+            throw new ArgumentException("Destination is too small for the requested frame count.", nameof(destination));
+        }
+
+        var align = Format.BlockAlign;
+        long wantBytes = (long)maxFrames * align;
+        if (_bytesRemaining >= 0)
+        {
+            wantBytes = Math.Min(wantBytes, _bytesRemaining - (_bytesRemaining % align));
+        }
+
+        if (wantBytes <= 0)
+        {
+            return 0;
+        }
+
+        if (_readBuffer.Length < wantBytes)
+        {
+            _readBuffer = new byte[wantBytes];
+        }
+
+        var got = 0;
+        while (got < wantBytes)
+        {
+            var n = _stream.Read(_readBuffer, got, (int)wantBytes - got);
+            if (n == 0)
+            {
+                break;
+            }
+
+            got += n;
+        }
+
+        var frames = got / align;
+        if (_bytesRemaining >= 0)
+        {
+            _bytesRemaining -= got;
+        }
+
+        Decode(_readBuffer.AsSpan(0, frames * align), destination[..(frames * channels)]);
+        return frames;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_ownsStream)
+        {
+            _stream.Dispose();
+        }
+    }
+
+    private void Decode(ReadOnlySpan<byte> src, Span<float> dst)
+    {
+        var bits = Format.BitsPerSample;
+        if (Format.Encoding == SampleEncoding.IeeeFloat)
+        {
+            if (bits == 32)
+            {
+                for (var i = 0; i < dst.Length; i++)
+                {
+                    dst[i] = BinaryPrimitives.ReadSingleLittleEndian(src.Slice(i * 4, 4));
+                }
+            }
+            else
+            {
+                for (var i = 0; i < dst.Length; i++)
+                {
+                    dst[i] = (float)BinaryPrimitives.ReadDoubleLittleEndian(src.Slice(i * 8, 8));
+                }
+            }
+
+            return;
+        }
+
+        switch (bits)
+        {
+            case 8:
+                for (var i = 0; i < dst.Length; i++)
+                {
+                    dst[i] = (src[i] - 128) / 128f;
+                }
+
+                break;
+            case 16:
+                for (var i = 0; i < dst.Length; i++)
+                {
+                    dst[i] = BinaryPrimitives.ReadInt16LittleEndian(src.Slice(i * 2, 2)) / 32768f;
+                }
+
+                break;
+            case 24:
+                for (var i = 0; i < dst.Length; i++)
+                {
+                    var o = i * 3;
+                    var v = (src[o] | (src[o + 1] << 8) | (src[o + 2] << 16)) << 8 >> 8;
+                    dst[i] = v / 8388608f;
+                }
+
+                break;
+            default:
+                for (var i = 0; i < dst.Length; i++)
+                {
+                    dst[i] = (float)(BinaryPrimitives.ReadInt32LittleEndian(src.Slice(i * 4, 4)) / 2147483648.0);
+                }
+
+                break;
+        }
+    }
+
+    private void Parse()
+    {
+        Span<byte> header = stackalloc byte[12];
+        ReadExactly(header);
+        var riffId = Encoding.ASCII.GetString(header[..4]);
+        if (riffId is not ("RIFF" or "RF64" or "BW64"))
+        {
+            throw new InvalidDataException($"Not a WAV file: unexpected container id '{riffId}'.");
+        }
+
+        if (Encoding.ASCII.GetString(header.Slice(8, 4)) != "WAVE")
+        {
+            throw new InvalidDataException("Not a WAV file: missing WAVE form type.");
+        }
+
+        Container = riffId == "RIFF" ? "RIFF" : "RF64";
+        long ds64DataSize = -1;
+        long dataSize = -1;
+        long dataOffset = -1;
+        Span<byte> chunkHeader = stackalloc byte[8];
+
+        while (true)
+        {
+            if (!TryReadExactly(chunkHeader))
+            {
+                break;
+            }
+
+            var id = Encoding.ASCII.GetString(chunkHeader[..4]);
+            var size = BinaryPrimitives.ReadUInt32LittleEndian(chunkHeader[4..]);
+
+            if (id == "data")
+            {
+                dataSize = size == UnknownSize ? ds64DataSize : size;
+                if (Container == "RIFF" && size == 0 && !_stream.CanSeek)
+                {
+                    dataSize = -1;
+                }
+
+                if (!_stream.CanSeek || Format is null)
+                {
+                    break;
+                }
+
+                dataOffset = _stream.Position;
+                if (dataSize < 0)
+                {
+                    break;
+                }
+
+                var next = dataOffset + dataSize + (dataSize & 1);
+                if (next >= _stream.Length)
+                {
+                    break;
+                }
+
+                _stream.Position = next;
+                continue;
+            }
+
+            var padded = size + (size & 1);
+            switch (id)
+            {
+                case "fmt ":
+                    ParseFormat(ReadChunk(padded, size));
+                    break;
+                case "ds64":
+                    var ds64 = ReadChunk(padded, size);
+                    if (ds64.Length >= 16)
+                    {
+                        ds64DataSize = (long)BinaryPrimitives.ReadUInt64LittleEndian(ds64.AsSpan(8, 8));
+                    }
+
+                    break;
+                case "bext":
+                    Bext = BextMetadata.Parse(ReadChunk(padded, size));
+                    break;
+                case "iXML":
+                    IXml = Encoding.UTF8.GetString(ReadChunk(padded, size)).TrimEnd('\0');
+                    break;
+                default:
+                    Skip(padded);
+                    break;
+            }
+        }
+
+        if (Format is null)
+        {
+            throw new InvalidDataException("WAV file has no fmt chunk before the audio data.");
+        }
+
+        if (_stream.CanSeek && dataOffset >= 0)
+        {
+            _stream.Position = dataOffset;
+            if (dataSize < 0 || dataOffset + dataSize > _stream.Length)
+            {
+                dataSize = _stream.Length - dataOffset;
+            }
+        }
+        else if (_stream.CanSeek && dataOffset < 0)
+        {
+            throw new InvalidDataException("WAV file has no data chunk.");
+        }
+
+        _bytesRemaining = dataSize;
+        TotalFrames = dataSize >= 0 ? dataSize / Format.BlockAlign : null;
+    }
+
+    private void ParseFormat(byte[] fmt)
+    {
+        if (fmt.Length < 16)
+        {
+            throw new InvalidDataException("fmt chunk is truncated.");
+        }
+
+        var tag = BinaryPrimitives.ReadUInt16LittleEndian(fmt);
+        var channels = BinaryPrimitives.ReadUInt16LittleEndian(fmt.AsSpan(2));
+        var rate = (int)BinaryPrimitives.ReadUInt32LittleEndian(fmt.AsSpan(4));
+        var bits = BinaryPrimitives.ReadUInt16LittleEndian(fmt.AsSpan(14));
+
+        if (tag == 0xFFFE && fmt.Length >= 40)
+        {
+            var sub = new Guid(fmt.AsSpan(24, 16));
+            tag = sub == PcmSubFormat ? (ushort)1 : sub == FloatSubFormat ? (ushort)3 : (ushort)0;
+        }
+
+        var encoding = tag switch
+        {
+            1 => SampleEncoding.Pcm,
+            3 => SampleEncoding.IeeeFloat,
+            _ => throw new NotSupportedException($"Unsupported WAV format tag 0x{tag:X4}; only PCM and IEEE float are supported."),
+        };
+
+        var valid = encoding == SampleEncoding.Pcm ? bits is 8 or 16 or 24 or 32 : bits is 32 or 64;
+        if (!valid || channels == 0 || rate <= 0)
+        {
+            throw new NotSupportedException($"Unsupported sample layout: {bits}-bit {encoding}, {channels} ch, {rate} Hz.");
+        }
+
+        Format = new AudioFormat(rate, channels, bits, encoding);
+    }
+
+    private byte[] ReadChunk(long padded, uint size)
+    {
+        if (size > 64 * 1024 * 1024)
+        {
+            throw new InvalidDataException($"Metadata chunk of {size} bytes is too large.");
+        }
+
+        var buffer = new byte[size];
+        ReadExactly(buffer);
+        Skip(padded - size);
+        return buffer;
+    }
+
+    private void Skip(long count)
+    {
+        if (count <= 0)
+        {
+            return;
+        }
+
+        if (_stream.CanSeek)
+        {
+            _stream.Position += count;
+            return;
+        }
+
+        var scratch = new byte[Math.Min(count, 8192)];
+        while (count > 0)
+        {
+            var n = _stream.Read(scratch, 0, (int)Math.Min(count, scratch.Length));
+            if (n == 0)
+            {
+                return;
+            }
+
+            count -= n;
+        }
+    }
+
+    private void ReadExactly(Span<byte> buffer)
+    {
+        if (!TryReadExactly(buffer))
+        {
+            throw new InvalidDataException("Unexpected end of file while reading WAV header.");
+        }
+    }
+
+    private bool TryReadExactly(Span<byte> buffer)
+    {
+        var got = 0;
+        while (got < buffer.Length)
+        {
+            var n = _stream.Read(buffer[got..]);
+            if (n == 0)
+            {
+                return false;
+            }
+
+            got += n;
+        }
+
+        return true;
+    }
+}

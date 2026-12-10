@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/broadcast-audio-qc/">
+    <Project Path="src/broadcast-audio-qc/BroadcastAudioQc.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/broadcast-audio-qc.Tests/">
+    <Project Path="tests/broadcast-audio-qc.Tests/BroadcastAudioQc.Tests.csproj" />
+  </Folder>
+</Solution>
