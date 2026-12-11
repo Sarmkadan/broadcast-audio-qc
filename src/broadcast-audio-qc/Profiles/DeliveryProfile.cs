@@ -42,37 +42,80 @@ public sealed class DeliveryProfile
     /// <summary>Gets or sets phase rules. Assigning <see langword="null"/> restores the defaults.</summary>
     public PhaseRules Phase { get; set => field = value ?? new(); } = new();
 
-    /// <summary>Checks internal consistency and throws <see cref="InvalidDataException"/> when invalid.</summary>
+    /// <summary>
+    /// Checks every rule and throws one <see cref="InvalidDataException"/> that lists all violations, each prefixed
+    /// with its YAML key path. Unset optional values are not checked.
+    /// </summary>
     public void Validate()
     {
+        var problems = new List<string>();
+
         if (string.IsNullOrWhiteSpace(Name))
         {
-            throw new InvalidDataException("Profile must have a name.");
+            problems.Add("name must not be empty");
         }
 
-        if (Loudness.IntegratedTolerance is < 0)
+        CheckNumber(problems, "loudness.integrated_tolerance", Loudness.IntegratedTolerance, v => v >= 0, ">= 0 (LU)");
+        CheckNumber(problems, "loudness.integrated_target", Loudness.IntegratedTarget, v => v <= 0, "<= 0 (LUFS)");
+        CheckNumber(problems, "loudness.max_true_peak", Loudness.MaxTruePeak, v => v <= 6, "<= 6 (dBTP)");
+        CheckNumber(problems, "loudness.max_short_term", Loudness.MaxShortTerm, v => v <= 0, "<= 0 (LUFS)");
+        CheckNumber(problems, "loudness.max_momentary", Loudness.MaxMomentary, v => v <= 0, "<= 0 (LUFS)");
+        CheckNumber(problems, "loudness.max_lra", Loudness.MaxLra, v => v >= 0, ">= 0 (LU)");
+        CheckNumber(problems, "clipping.threshold", Clipping.Threshold, v => v > 0 && v <= 1, "in (0, 1]");
+        if (Clipping.MinRun < 1)
         {
-            throw new InvalidDataException($"Profile '{Name}': integrated_tolerance must be non-negative.");
+            problems.Add($"clipping.min_run must be >= 1, got {Clipping.MinRun}");
         }
 
-        if (Loudness.IntegratedTarget is > 0 || Loudness.MaxTruePeak is > 6)
+        CheckNumber(problems, "silence.threshold_db", Silence.ThresholdDb, v => v < 0, "< 0 (dBFS)");
+        CheckNumber(problems, "silence.max_gap_seconds", Silence.MaxGapSeconds, v => v > 0, "> 0");
+        CheckNumber(problems, "dc_offset.max_db", DcOffset.MaxDb, v => v <= 0, "<= 0 (dBFS)");
+        CheckNumber(problems, "phase.min_overall", Phase.MinOverall, v => v is >= -1 and <= 1, "in [-1, 1]");
+        CheckNumber(problems, "phase.min_window", Phase.MinWindow, v => v is >= -1 and <= 1, "in [-1, 1]");
+        CheckNumber(problems, "phase.window_seconds", Phase.WindowSeconds, v => v > 0 && v <= 3600, "in (0, 3600]");
+        CheckNumber(problems, "format.max_duration_seconds", Format.MaxDurationSeconds, v => v > 0, "> 0");
+
+        for (var i = 0; i < Format.SampleRates.Count; i++)
         {
-            throw new InvalidDataException($"Profile '{Name}': loudness values look like positive dB; use LUFS/dBTP (negative numbers).");
+            if (Format.SampleRates[i] <= 0)
+            {
+                problems.Add($"format.sample_rates[{i}] must be > 0, got {Format.SampleRates[i]}");
+            }
         }
 
-        if (Clipping.MinRun < 1 || Clipping.Threshold is <= 0 or > 1)
+        for (var i = 0; i < Format.Channels.Count; i++)
         {
-            throw new InvalidDataException($"Profile '{Name}': clipping threshold must be in (0, 1] and min_run >= 1.");
+            if (Format.Channels[i] <= 0)
+            {
+                problems.Add($"format.channels[{i}] must be > 0, got {Format.Channels[i]}");
+            }
         }
 
-        if (Silence.MaxGapSeconds <= 0)
+        if (Format.MinBitDepth is { } bits && bits is < 1 or > 64)
         {
-            throw new InvalidDataException($"Profile '{Name}': silence max_gap_seconds must be positive.");
+            problems.Add($"format.min_bit_depth must be in 1..64, got {bits}");
         }
 
-        if (Phase.WindowSeconds <= 0)
+        if (problems.Count > 0)
         {
-            throw new InvalidDataException($"Profile '{Name}': phase window_seconds must be positive.");
+            throw new InvalidDataException($"Profile '{Name}' is invalid: {string.Join("; ", problems)}");
+        }
+    }
+
+    private static void CheckNumber(List<string> problems, string key, double? value, Func<double, bool> isValid, string requirement)
+    {
+        if (value is not { } v)
+        {
+            return;
+        }
+
+        if (!double.IsFinite(v))
+        {
+            problems.Add($"{key} must be a finite number, got {v}");
+        }
+        else if (!isValid(v))
+        {
+            problems.Add($"{key} must be {requirement}, got {v}");
         }
     }
 }

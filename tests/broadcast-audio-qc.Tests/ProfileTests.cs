@@ -59,6 +59,66 @@ public class ProfileTests
         Assert.Throws<InvalidDataException>(() => ProfileLoader.Parse(yaml));
     }
 
+    [Theory]
+    [InlineData("loudness:\n  integrated_tolerance: .nan", "integrated_tolerance")]
+    [InlineData("loudness:\n  integrated_target: .inf", "integrated_target")]
+    [InlineData("silence:\n  threshold_db: 60", "threshold_db")]
+    [InlineData("dc_offset:\n  max_db: 40", "max_db")]
+    [InlineData("phase:\n  min_overall: 5", "min_overall")]
+    [InlineData("phase:\n  window_seconds: 100000", "window_seconds")]
+    [InlineData("format:\n  sample_rates: [0]", "sample_rates")]
+    [InlineData("format:\n  min_bit_depth: -8", "min_bit_depth")]
+    [InlineData("format:\n  max_duration_seconds: 0", "max_duration_seconds")]
+    [InlineData("loudness:\n  max_lra: -3", "max_lra")]
+    public void Validate_RejectsOutOfRangeValue(string yaml, string expectedKey)
+    {
+        var ex = Assert.Throws<InvalidDataException>(() => ProfileLoader.Parse("name: x\n" + yaml));
+        Assert.Contains(expectedKey, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Validate_ReportsAllProblemsAtOnce()
+    {
+        var ex = Assert.Throws<InvalidDataException>(() => ProfileLoader.Parse("""
+            name: x
+            loudness:
+              integrated_tolerance: -1
+            silence:
+              threshold_db: 60
+            """));
+        Assert.Contains("integrated_tolerance", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("threshold_db", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Validate_BoundaryValues_Accepted()
+    {
+        var p = ProfileLoader.Parse("""
+            name: x
+            clipping:
+              threshold: 1
+            phase:
+              min_overall: -1
+              window_seconds: 3600
+            dc_offset:
+              max_db: 0
+            """);
+        Assert.Equal(1.0, p.Clipping.Threshold);
+        Assert.Equal(-1.0, p.Phase.MinOverall);
+        Assert.Equal(3600.0, p.Phase.WindowSeconds);
+        Assert.Equal(0.0, p.DcOffset.MaxDb);
+    }
+
+    [Fact]
+    public void BuiltInProfiles_AllValidate()
+    {
+        foreach (var name in ProfileLoader.BuiltInNames)
+        {
+            var p = ProfileLoader.LoadBuiltIn(name);
+            p.Validate();
+        }
+    }
+
     [Fact]
     public void Parse_EmptySections_FallBackToDefaults()
     {
