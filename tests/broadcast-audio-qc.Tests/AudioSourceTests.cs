@@ -9,6 +9,8 @@ public class AudioSourceTests
     [InlineData(24, SampleEncoding.Pcm, 1e-6)]
     [InlineData(32, SampleEncoding.Pcm, 1e-7)]
     [InlineData(32, SampleEncoding.IeeeFloat, 0)]
+    [InlineData(8, SampleEncoding.Pcm, 0.008)]
+    [InlineData(64, SampleEncoding.IeeeFloat, 0)]
     public void Read_RoundTripsSamples_ForEachEncoding(int bits, SampleEncoding encoding, double tolerance)
     {
         var samples = Signals.Sine(440, -6, 0.1);
@@ -25,6 +27,39 @@ public class AudioSourceTests
         }
 
         Assert.Equal(0, source.Read(buffer, 10));
+    }
+
+    [Fact]
+    public void Write_8BitPcm_UsesUnsignedMidpoint()
+    {
+        var ms = new MemoryStream();
+        WavWriter.Write(ms, new float[] { 0, 0, 0, 0, -1, 1 }, new AudioFormat(48000, 2, 8, SampleEncoding.Pcm));
+        var bytes = ms.ToArray();
+        Assert.Equal(new byte[] { 128, 128, 128, 128, 0, 255 }, bytes[^6..]);
+
+        using var source = AudioSource.FromStream(new MemoryStream(bytes));
+        var buffer = new float[6];
+        Assert.Equal(3, source.Read(buffer, 3));
+        Assert.Equal(0f, buffer[0]);
+        Assert.Equal(0f, buffer[1]);
+        Assert.Equal(0f, buffer[2]);
+        Assert.Equal(0f, buffer[3]);
+        Assert.Equal(-1f, buffer[4]);
+        Assert.Equal(127f / 128f, buffer[5]);
+    }
+
+    [Fact]
+    public void Write_Float16_Throws()
+    {
+        Assert.Throws<NotSupportedException>(() =>
+            WavWriter.Write(new MemoryStream(), Signals.Silence(0.01, channels: 1), new AudioFormat(48000, 1, 16, SampleEncoding.IeeeFloat)));
+    }
+
+    [Fact]
+    public void Write_SampleCountNotMultipleOfChannels_Throws()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            WavWriter.Write(new MemoryStream(), new float[] { 0.1f, 0.2f, 0.3f }, new AudioFormat(48000, 2, 16, SampleEncoding.Pcm)));
     }
 
     [Fact]

@@ -13,7 +13,7 @@ public static class WavWriter
     /// </summary>
     /// <param name="output">Destination stream.</param>
     /// <param name="samples">Interleaved samples in the range [-1, 1].</param>
-    /// <param name="format">Target format (PCM 16/24/32 or float 32).</param>
+    /// <param name="format">Target format (PCM 8/16/24/32 or float 32/64).</param>
     /// <param name="bext">Optional BWF metadata.</param>
     /// <param name="ixml">Optional iXML document.</param>
     /// <param name="rf64">Write an RF64 container with a ds64 chunk.</param>
@@ -21,6 +21,11 @@ public static class WavWriter
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(format);
+        if (samples.Length % format.Channels != 0)
+        {
+            throw new ArgumentException("Sample count must be a multiple of the channel count.", nameof(samples));
+        }
+
         var bytesPer = format.BitsPerSample / 8;
         var data = new byte[samples.Length * bytesPer];
         Encode(samples, format, data);
@@ -84,12 +89,26 @@ public static class WavWriter
             double s = Math.Clamp(samples[i], -1f, 1f);
             if (format.Encoding == SampleEncoding.IeeeFloat)
             {
-                BinaryPrimitives.WriteSingleLittleEndian(data.Slice(i * 4, 4), samples[i]);
+                switch (format.BitsPerSample)
+                {
+                    case 32:
+                        BinaryPrimitives.WriteSingleLittleEndian(data.Slice(i * 4, 4), samples[i]);
+                        break;
+                    case 64:
+                        BinaryPrimitives.WriteDoubleLittleEndian(data.Slice(i * 8, 8), samples[i]);
+                        break;
+                    default:
+                        throw new NotSupportedException($"Cannot write {format.BitsPerSample}-bit IEEE float.");
+                }
+
                 continue;
             }
 
             switch (format.BitsPerSample)
             {
+                case 8:
+                    data[i] = (byte)Math.Clamp(Math.Round(s * 128.0) + 128, 0, 255);
+                    break;
                 case 16:
                     BinaryPrimitives.WriteInt16LittleEndian(data.Slice(i * 2, 2), (short)Math.Clamp(Math.Round(s * 32768.0), short.MinValue, short.MaxValue));
                     break;
