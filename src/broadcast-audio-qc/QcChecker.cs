@@ -49,6 +49,11 @@ public sealed class QcChecker(DeliveryProfile profile)
         var rules = new List<string>();
 
         EvaluateFormat(format, duration, findings, rules);
+        if (format.Encoding == SampleEncoding.IeeeFloat)
+        {
+            EvaluateNonFinite(source.NonFiniteSamples, findings, rules);
+        }
+
         EvaluateLoudness(loudness, peak, findings, rules);
         if (_profile.Clipping.Enabled)
         {
@@ -148,6 +153,21 @@ public sealed class QcChecker(DeliveryProfile profile)
                     Limit = maxDur,
                 });
             }
+        }
+    }
+
+    private static void EvaluateNonFinite(long count, List<Finding> findings, List<string> rules)
+    {
+        rules.Add("format.non_finite");
+        if (count > 0)
+        {
+            findings.Add(new Finding
+            {
+                Rule = "format.non_finite",
+                Severity = Severity.Error,
+                Message = string.Create(CultureInfo.InvariantCulture, $"{count} non-finite (NaN/Inf) float samples were replaced with silence; the file is corrupt."),
+                Measured = count,
+            });
         }
     }
 

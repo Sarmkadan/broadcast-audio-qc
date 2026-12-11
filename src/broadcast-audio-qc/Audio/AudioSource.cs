@@ -58,6 +58,12 @@ public sealed class AudioSource : IDisposable
     /// <summary>Gets the duration in seconds, when known.</summary>
     public double? DurationSeconds => TotalFrames is { } f ? (double)f / Format.SampleRate : null;
 
+    /// <summary>
+    /// Gets the number of IEEE float samples that were NaN or infinite and were replaced with 0 by <see cref="Read"/>,
+    /// accumulated over all reads. Always 0 for PCM sources; a non-zero value means the file is corrupt.
+    /// </summary>
+    public long NonFiniteSamples { get; private set; }
+
     /// <summary>Opens a file from disk.</summary>
     public static AudioSource Open(string path)
     {
@@ -127,8 +133,29 @@ public sealed class AudioSource : IDisposable
             _bytesRemaining -= got;
         }
 
-        Decode(_readBuffer.AsSpan(0, frames * align), destination[..(frames * channels)]);
+        var decoded = destination[..(frames * channels)];
+        Decode(_readBuffer.AsSpan(0, frames * align), decoded);
+        if (Format.Encoding == SampleEncoding.IeeeFloat)
+        {
+            NonFiniteSamples += ReplaceNonFinite(decoded);
+        }
+
         return frames;
+    }
+
+    private static int ReplaceNonFinite(Span<float> samples)
+    {
+        var count = 0;
+        for (var i = 0; i < samples.Length; i++)
+        {
+            if (!float.IsFinite(samples[i]))
+            {
+                samples[i] = 0f;
+                count++;
+            }
+        }
+
+        return count;
     }
 
     /// <inheritdoc />
