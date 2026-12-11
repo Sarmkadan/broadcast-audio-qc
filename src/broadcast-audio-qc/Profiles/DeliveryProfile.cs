@@ -18,29 +18,29 @@ public enum Severity
 /// </summary>
 public sealed class DeliveryProfile
 {
-    /// <summary>Gets or sets the profile identifier.</summary>
-    public string Name { get; set; } = string.Empty;
+    /// <summary>Gets or sets the profile identifier. Assigning <see langword="null"/> stores an empty string.</summary>
+    public string Name { get; set => field = value ?? string.Empty; } = string.Empty;
 
-    /// <summary>Gets or sets a human-readable description.</summary>
-    public string Description { get; set; } = string.Empty;
+    /// <summary>Gets or sets a human-readable description. Assigning <see langword="null"/> stores an empty string.</summary>
+    public string Description { get; set => field = value ?? string.Empty; } = string.Empty;
 
-    /// <summary>Gets or sets loudness rules.</summary>
-    public LoudnessRules Loudness { get; set; } = new();
+    /// <summary>Gets or sets loudness rules. Assigning <see langword="null"/> restores the defaults.</summary>
+    public LoudnessRules Loudness { get; set => field = value ?? new(); } = new();
 
-    /// <summary>Gets or sets format and channel layout rules.</summary>
-    public FormatRules Format { get; set; } = new();
+    /// <summary>Gets or sets format and channel layout rules. Assigning <see langword="null"/> restores the defaults.</summary>
+    public FormatRules Format { get; set => field = value ?? new(); } = new();
 
-    /// <summary>Gets or sets clipping rules.</summary>
-    public ClippingRules Clipping { get; set; } = new();
+    /// <summary>Gets or sets clipping rules. Assigning <see langword="null"/> restores the defaults.</summary>
+    public ClippingRules Clipping { get; set => field = value ?? new(); } = new();
 
-    /// <summary>Gets or sets silence rules.</summary>
-    public SilenceRules Silence { get; set; } = new();
+    /// <summary>Gets or sets silence rules. Assigning <see langword="null"/> restores the defaults.</summary>
+    public SilenceRules Silence { get; set => field = value ?? new(); } = new();
 
-    /// <summary>Gets or sets DC offset rules.</summary>
-    public DcOffsetRules DcOffset { get; set; } = new();
+    /// <summary>Gets or sets DC offset rules. Assigning <see langword="null"/> restores the defaults.</summary>
+    public DcOffsetRules DcOffset { get; set => field = value ?? new(); } = new();
 
-    /// <summary>Gets or sets phase rules.</summary>
-    public PhaseRules Phase { get; set; } = new();
+    /// <summary>Gets or sets phase rules. Assigning <see langword="null"/> restores the defaults.</summary>
+    public PhaseRules Phase { get; set => field = value ?? new(); } = new();
 
     /// <summary>Checks internal consistency and throws <see cref="InvalidDataException"/> when invalid.</summary>
     public void Validate()
@@ -105,11 +105,11 @@ public sealed class LoudnessRules
 /// <summary>Format and channel layout requirements.</summary>
 public sealed class FormatRules
 {
-    /// <summary>Gets or sets the accepted sample rates (empty = any).</summary>
-    public List<int> SampleRates { get; set; } = [];
+    /// <summary>Gets or sets the accepted sample rates (empty = any). Assigning <see langword="null"/> clears the list.</summary>
+    public List<int> SampleRates { get; set => field = value ?? []; } = [];
 
-    /// <summary>Gets or sets the accepted channel counts (empty = any).</summary>
-    public List<int> Channels { get; set; } = [];
+    /// <summary>Gets or sets the accepted channel counts (empty = any). Assigning <see langword="null"/> clears the list.</summary>
+    public List<int> Channels { get; set => field = value ?? []; } = [];
 
     /// <summary>Gets or sets the minimum bit depth.</summary>
     public int? MinBitDepth { get; set; }

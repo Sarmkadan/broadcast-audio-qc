@@ -60,6 +60,65 @@ public class ProfileTests
     }
 
     [Fact]
+    public void Parse_EmptySections_FallBackToDefaults()
+    {
+        var p = ProfileLoader.Parse("""
+            name: x
+            loudness:
+            format:
+              sample_rates:
+              channels:
+            clipping:
+            silence:
+            dc_offset:
+            phase:
+            """);
+        Assert.Equal(1.0, p.Loudness.IntegratedTolerance);
+        Assert.NotNull(p.Format.SampleRates);
+        Assert.Empty(p.Format.SampleRates);
+        Assert.NotNull(p.Format.Channels);
+        Assert.Empty(p.Format.Channels);
+        Assert.Equal(3, p.Clipping.MinRun);
+        Assert.Equal(3.0, p.Silence.MaxGapSeconds);
+        Assert.Equal(-40.0, p.DcOffset.MaxDb);
+        Assert.Equal(1.0, p.Phase.WindowSeconds);
+    }
+
+    [Fact]
+    public void Parse_ExplicitNullSection_FallsBackToDefaults()
+    {
+        var p = ProfileLoader.Parse("name: x\nloudness: ~\nphase: null\n");
+        Assert.NotNull(p.Loudness);
+        Assert.Equal(1.0, p.Loudness.IntegratedTolerance);
+        Assert.NotNull(p.Phase);
+        Assert.Equal(1.0, p.Phase.WindowSeconds);
+    }
+
+    [Fact]
+    public void Parse_NullDescription_IsEmptyString()
+    {
+        var p = ProfileLoader.Parse("name: x\ndescription:\n");
+        Assert.Equal("", p.Description);
+    }
+
+    [Fact]
+    public void Check_ProfileWithEmptySections_Runs()
+    {
+        var profile = ProfileLoader.Parse("name: x\nloudness:\nformat:\n  sample_rates:\n  channels:\nclipping:\nsilence:\ndc_offset:\nphase:\n");
+        using var source = Signals.ToSource(Signals.Sine(1000, -23, 3));
+        var report = new QcChecker(profile).Check(source);
+        Assert.NotNull(report);
+    }
+
+    [Fact]
+    public void Setter_NullAssignment_RestoresDefault()
+    {
+        var p = new DeliveryProfile { Loudness = null!, Name = null! };
+        Assert.NotNull(p.Loudness);
+        Assert.Equal("", p.Name);
+    }
+
+    [Fact]
     public void Resolve_UnknownName_ThrowsWithList()
     {
         var ex = Assert.Throws<KeyNotFoundException>(() => ProfileLoader.Resolve("netflix"));
