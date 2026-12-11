@@ -61,6 +61,7 @@ public sealed class QcChecker(DeliveryProfile profile)
         }
 
         EvaluateLoudness(loudness, peak, findings, rules);
+        EvaluateSilentFile(peak, duration, findings, rules);
         if (_profile.Clipping.Enabled)
         {
             EvaluateClipping(clipping, findings, rules);
@@ -224,6 +225,27 @@ public sealed class QcChecker(DeliveryProfile profile)
         AddMax("loudness.short_term", r.MaxShortTerm, loudness.MaxShortTerm, "Max short-term loudness", "LUFS", r.Severity, findings, rules);
         AddMax("loudness.momentary", r.MaxMomentary, loudness.MaxMomentary, "Max momentary loudness", "LUFS", r.Severity, findings, rules);
         AddMax("loudness.lra", r.MaxLra, loudness.LoudnessRange, "Loudness range", "LU", r.Severity, findings, rules);
+    }
+
+    private void EvaluateSilentFile(TruePeakAnalyzer peak, double duration, List<Finding> findings, List<string> rules)
+    {
+        if (!_profile.Silence.FailOnSilentFile)
+        {
+            return;
+        }
+
+        rules.Add("silence.entire_file");
+        if (double.IsNegativeInfinity(peak.SamplePeakDb) && duration > 0)
+        {
+            findings.Add(new Finding
+            {
+                Rule = "silence.entire_file",
+                Severity = Severity.Error,
+                Message = "File contains only digital silence.",
+                StartSeconds = 0,
+                EndSeconds = duration,
+            });
+        }
     }
 
     private static void AddMax(string rule, double? limit, double measured, string label, string unit, Severity severity, List<Finding> findings, List<string> rules)

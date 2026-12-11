@@ -198,6 +198,12 @@ public sealed class SilenceRules
     /// <summary>Gets or sets whether leading and trailing silence is exempt.</summary>
     public bool IgnoreHeadTail { get; set; } = true;
 
+    /// <summary>
+    /// Gets or sets whether a file in which every sample is exactly zero fails as <c>silence.entire_file</c>. Applies even
+    /// when <see cref="Enabled"/> is <see langword="false"/>. Files with no samples are not flagged.
+    /// </summary>
+    public bool FailOnSilentFile { get; set; } = true;
+
     /// <summary>Gets or sets the severity.</summary>
     public Severity Severity { get; set; } = Severity.Warning;
 }
