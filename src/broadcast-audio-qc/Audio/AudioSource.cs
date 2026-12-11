@@ -27,6 +27,7 @@ public sealed class AudioSource : IDisposable
     private readonly bool _ownsStream;
     private byte[] _readBuffer = [];
     private long _bytesRemaining;
+    private int _pushedBack = -1;
 
     private AudioSource(Stream stream, bool ownsStream, string name)
     {
@@ -244,6 +245,7 @@ public sealed class AudioSource : IDisposable
         long ds64DataSize = -1;
         long dataSize = -1;
         long dataOffset = -1;
+        var foundData = false;
         Span<byte> chunkHeader = stackalloc byte[8];
 
         while (true)
@@ -258,10 +260,20 @@ public sealed class AudioSource : IDisposable
 
             if (id == "data")
             {
-                dataSize = size == UnknownSize ? ds64DataSize : size;
-                if (Container == "RIFF" && size == 0 && !_stream.CanSeek)
+                foundData = true;
+                if (size == UnknownSize)
                 {
-                    dataSize = -1;
+                    if (Container == "RF64" && ds64DataSize < 0)
+                    {
+                        throw new InvalidDataException("RF64 data chunk has size 0xFFFFFFFF but the file has no ds64 chunk with the real size.");
+                    }
+
+                    dataSize = ds64DataSize;
+                }
+                else
+                {
+                    // Streaming writers leave a zero size in RIFF headers. Treat it as unknown so the audio that follows is read.
+                    dataSize = size == 0 && Container == "RIFF" ? -1L : size;
                 }
 
                 if (!_stream.CanSeek || Format is null)
@@ -285,14 +297,13 @@ public sealed class AudioSource : IDisposable
                 continue;
             }
 
-            var padded = size + (size & 1);
             switch (id)
             {
                 case "fmt ":
-                    ParseFormat(ReadChunk(padded, size));
+                    ParseFormat(ReadChunk(size));
                     break;
                 case "ds64":
-                    var ds64 = ReadChunk(padded, size);
+                    var ds64 = ReadChunk(size);
                     if (ds64.Length >= 16)
                     {
                         ds64DataSize = (long)BinaryPrimitives.ReadUInt64LittleEndian(ds64.AsSpan(8, 8));
@@ -300,13 +311,14 @@ public sealed class AudioSource : IDisposable
 
                     break;
                 case "bext":
-                    Bext = BextMetadata.Parse(ReadChunk(padded, size));
+                    Bext = BextMetadata.Parse(ReadChunk(size));
                     break;
                 case "iXML":
-                    IXml = Encoding.UTF8.GetString(ReadChunk(padded, size)).TrimEnd('\0');
+                    IXml = Encoding.UTF8.GetString(ReadChunk(size)).TrimEnd('\0');
                     break;
                 default:
-                    Skip(padded);
+                    Skip(size);
+                    SkipPadByte(size);
                     break;
             }
         }
@@ -316,17 +328,18 @@ public sealed class AudioSource : IDisposable
             throw new InvalidDataException("WAV file has no fmt chunk before the audio data.");
         }
 
-        if (_stream.CanSeek && dataOffset >= 0)
+        if (!foundData)
+        {
+            throw new InvalidDataException("WAV file has no data chunk.");
+        }
+
+        if (_stream.CanSeek)
         {
             _stream.Position = dataOffset;
             if (dataSize < 0 || dataOffset + dataSize > _stream.Length)
             {
                 dataSize = _stream.Length - dataOffset;
             }
-        }
-        else if (_stream.CanSeek && dataOffset < 0)
-        {
-            throw new InvalidDataException("WAV file has no data chunk.");
         }
 
         _bytesRemaining = dataSize;
@@ -364,20 +377,52 @@ public sealed class AudioSource : IDisposable
             throw new NotSupportedException($"Unsupported sample layout: {bits}-bit {encoding}, {channels} ch, {rate} Hz (supported: 1-{MaxChannels} channels, {MinSampleRate}-{MaxSampleRate} Hz).");
         }
 
+        var blockAlign = BinaryPrimitives.ReadUInt16LittleEndian(fmt.AsSpan(12));
+        var expectedBlockAlign = channels * (bits / 8);
+        if (blockAlign != expectedBlockAlign)
+        {
+            throw new InvalidDataException($"fmt block align {blockAlign} does not match {channels} channels x {bits} bits ({expectedBlockAlign} bytes per frame).");
+        }
+
         Format = new AudioFormat(rate, channels, bits, encoding);
     }
 
-    private byte[] ReadChunk(long padded, uint size)
+    private byte[] ReadChunk(uint size)
     {
         if (size > 64 * 1024 * 1024)
         {
             throw new InvalidDataException($"Metadata chunk of {size} bytes is too large.");
         }
 
+        // Check the declared size against the file before allocating, so a forged size cannot force a large buffer.
+        if (_stream.CanSeek && size > _stream.Length - _stream.Position)
+        {
+            var remaining = Math.Max(0, _stream.Length - _stream.Position);
+            throw new InvalidDataException($"Unexpected end of file: chunk declares {size} bytes but only {remaining} remain in the file.");
+        }
+
         var buffer = new byte[size];
         ReadExactly(buffer);
-        Skip(padded - size);
+        SkipPadByte(size);
         return buffer;
+    }
+
+    /// <summary>
+    /// Consumes the pad byte that follows an odd-sized chunk. Writers that omit the pad leave the next chunk ID here,
+    /// so a letter is pushed back for the next header read instead of being dropped.
+    /// </summary>
+    private void SkipPadByte(uint size)
+    {
+        if ((size & 1) == 0)
+        {
+            return;
+        }
+
+        Span<byte> pad = stackalloc byte[1];
+        if (TryReadExactly(pad) && char.IsAsciiLetter((char)pad[0]))
+        {
+            _pushedBack = pad[0];
+        }
     }
 
     private void Skip(long count)
@@ -417,6 +462,13 @@ public sealed class AudioSource : IDisposable
     private bool TryReadExactly(Span<byte> buffer)
     {
         var got = 0;
+        if (_pushedBack >= 0 && buffer.Length > 0)
+        {
+            buffer[0] = (byte)_pushedBack;
+            _pushedBack = -1;
+            got = 1;
+        }
+
         while (got < buffer.Length)
         {
             var n = _stream.Read(buffer[got..]);
