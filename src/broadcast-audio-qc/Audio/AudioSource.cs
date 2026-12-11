@@ -287,6 +287,12 @@ public sealed class AudioSource : IDisposable
                     break;
                 }
 
+                // Compare against the remaining length rather than adding to the offset: a ds64 size near long.MaxValue would overflow.
+                if (dataSize > _stream.Length - dataOffset)
+                {
+                    break;
+                }
+
                 var next = dataOffset + dataSize + (dataSize & 1);
                 if (next >= _stream.Length)
                 {
@@ -336,7 +342,7 @@ public sealed class AudioSource : IDisposable
         if (_stream.CanSeek)
         {
             _stream.Position = dataOffset;
-            if (dataSize < 0 || dataOffset + dataSize > _stream.Length)
+            if (dataSize < 0 || dataSize > _stream.Length - dataOffset)
             {
                 dataSize = _stream.Length - dataOffset;
             }
@@ -434,7 +440,8 @@ public sealed class AudioSource : IDisposable
 
         if (_stream.CanSeek)
         {
-            _stream.Position += count;
+            // Stop at end of file: a forged chunk size can exceed what a MemoryStream can position past.
+            _stream.Position = Math.Min(_stream.Length, _stream.Position + count);
             return;
         }
 
