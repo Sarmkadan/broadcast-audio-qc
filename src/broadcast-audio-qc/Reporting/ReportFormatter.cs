@@ -131,23 +131,26 @@ public static class ReportFormatter
     public static string RenderJunit(IReadOnlyList<QcReport> reports)
     {
         ArgumentNullException.ThrowIfNull(reports);
-        var suites = new XElement("testsuites");
+        var suites = new List<XElement>();
+        var totalTests = 0;
+        var totalFailures = 0;
         foreach (var r in reports)
         {
-            var suite = new XElement("testsuite", new XAttribute("name", $"{r.File} [{r.Profile}]"));
+            var suite = new XElement("testsuite", new XAttribute("name", Sanitize($"{r.File} [{r.Profile}]")));
+            suite.Add(BuildProperties(r));
             var failures = 0;
             foreach (var rule in r.RulesEvaluated)
             {
                 var ruleFindings = r.Findings.Where(f => f.Rule == rule).ToList();
-                var testCase = new XElement("testcase", new XAttribute("classname", r.File), new XAttribute("name", rule));
+                var testCase = new XElement("testcase", new XAttribute("classname", Sanitize(r.File)), new XAttribute("name", Sanitize(rule)));
                 var errors = ruleFindings.Where(f => f.Severity == Severity.Error).ToList();
                 if (errors.Count > 0)
                 {
                     failures++;
                     testCase.Add(new XElement(
                         "failure",
-                        new XAttribute("message", errors[0].Message),
-                        new XAttribute("type", rule),
+                        new XAttribute("message", Sanitize(errors[0].Message)),
+                        new XAttribute("type", Sanitize(rule)),
                         string.Join("\n", errors.Select(e => Describe(r, e)))));
                 }
 
@@ -160,15 +163,79 @@ public static class ReportFormatter
                 suite.Add(testCase);
             }
 
-            suite.Add(new XAttribute("tests", r.RulesEvaluated.Count), new XAttribute("failures", failures), new XAttribute("errors", 0));
+            suite.Add(
+                new XAttribute("tests", r.RulesEvaluated.Count),
+                new XAttribute("failures", failures),
+                new XAttribute("errors", 0),
+                new XAttribute("skipped", 0),
+                new XAttribute("time", 0));
             suites.Add(suite);
+            totalTests += r.RulesEvaluated.Count;
+            totalFailures += failures;
         }
 
-        return new XDocument(new XDeclaration("1.0", "utf-8", null), suites).Declaration + "\n" + suites.ToString() + "\n";
+        var root = new XElement(
+            "testsuites",
+            new XAttribute("name", "audioqc"),
+            new XAttribute("tests", totalTests),
+            new XAttribute("failures", totalFailures),
+            new XAttribute("errors", 0),
+            suites);
+
+        return new XDocument(new XDeclaration("1.0", "utf-8", null), root).Declaration + "\n" + root.ToString() + "\n";
     }
 
-    private static string Describe(QcReport r, Finding f) =>
-        (f.StartSeconds is { } s ? FormatTime(r, s) + " " : string.Empty) + $"{f.Severity.ToString().ToUpperInvariant()}: {f.Message}";
+    private static XElement BuildProperties(QcReport r)
+    {
+        var m = r.Measurements;
+        return new XElement(
+            "properties",
+            Property("sample_rate", r.SampleRate.ToString(CultureInfo.InvariantCulture)),
+            Property("channels", r.Channels.ToString(CultureInfo.InvariantCulture)),
+            Property("bit_depth", r.BitDepth.ToString(CultureInfo.InvariantCulture)),
+            Property("duration_seconds", Fixed(r.DurationSeconds)),
+            Property("integrated_lufs", Fixed(m.IntegratedLoudness)),
+            Property("lra_lu", Fixed(m.LoudnessRange)),
+            Property("true_peak_dbtp", Fixed(m.TruePeak)),
+            Property("sample_peak_dbfs", Fixed(m.SamplePeak)),
+            Property("max_momentary_lufs", Fixed(m.MaxMomentary)),
+            Property("max_short_term_lufs", Fixed(m.MaxShortTerm)),
+            Property("correlation", Fixed(m.PhaseCorrelation)),
+            Property("max_dc_dbfs", Fixed(m.MaxDcOffset)));
+    }
+
+    private static XElement Property(string name, string value) =>
+        new("property", new XAttribute("name", name), new XAttribute("value", value));
+
+    private static string Describe(QcReport r, Finding f) => Sanitize(
+        (f.StartSeconds is { } s ? FormatTime(r, s) + " " : string.Empty) + $"{f.Severity.ToString().ToUpperInvariant()}: {f.Message}");
+
+    /// <summary>
+    /// Replaces characters that XML 1.0 cannot carry (C0 controls other than tab, LF and CR, U+FFFE,
+    /// U+FFFF and unpaired surrogates) with U+FFFD so that the output always parses.
+    /// </summary>
+    private static string Sanitize(string value)
+    {
+        var sb = new StringBuilder(value.Length);
+        for (var i = 0; i < value.Length; i++)
+        {
+            var c = value[i];
+            if (char.IsHighSurrogate(c) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+            {
+                sb.Append(c).Append(value[++i]);
+            }
+            else if (c is '\t' or '\n' or '\r' or (>= ' ' and <= '\uD7FF') or (>= '\uE000' and <= '\uFFFD'))
+            {
+                sb.Append(c);
+            }
+            else
+            {
+                sb.Append('\uFFFD');
+            }
+        }
+
+        return sb.ToString();
+    }
 
     private static string FormatTime(QcReport r, double seconds) =>
         r.TimeReferenceSeconds is { } tr ? $"{Timecode.Format(seconds)} (TC {Timecode.FormatSmpte(tr + seconds, 25)})" : Timecode.Format(seconds);
@@ -181,6 +248,8 @@ public static class ReportFormatter
     };
 
     private static string Num(double v) => double.IsNegativeInfinity(v) ? "-inf" : v.ToString("0.0", CultureInfo.InvariantCulture);
+
+    private static string Fixed(double v) => double.IsNegativeInfinity(v) ? "-inf" : v.ToString("0.00", CultureInfo.InvariantCulture);
 
     /// <summary>Writes non-finite doubles (NaN, infinities) as JSON null so that numeric fields stay numeric.</summary>
     private sealed class UnmeasurableAsNullConverter : JsonConverter<double>
