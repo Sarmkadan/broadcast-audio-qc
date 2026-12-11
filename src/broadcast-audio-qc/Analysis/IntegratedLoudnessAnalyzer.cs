@@ -73,6 +73,10 @@ public sealed class IntegratedLoudnessAnalyzer : IAudioAnalyzer
         _subBlockEnergy.Clear();
         _blockEnergy.Clear();
         _shortTermEnergy.Clear();
+        IntegratedLoudness = double.NegativeInfinity;
+        MaxMomentary = double.NegativeInfinity;
+        MaxShortTerm = double.NegativeInfinity;
+        LoudnessRange = 0;
     }
 
     /// <inheritdoc />
