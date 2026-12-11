@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "passed": false,
+  "reports": [
+    {
+      "file": "mix.wav",
+      "profile": "ebu-r128",
+      "passed": false,
+      "sampleRate": 48000,
+      "channels": 2,
+      "bitDepth": 24,
+      "durationSeconds": 2530,
+      "timeReferenceSeconds": 36000,
+      "measurements": {
+        "integratedLoudness": -21.4,
+        "maxMomentary": -12.1,
+        "maxShortTerm": -15.6,
+        "loudnessRange": 7.9,
+        "truePeak": -0.3,
+        "samplePeak": -0.4,
+        "phaseCorrelation": 0.81,
+        "maxDcOffset": -88
+      },
+      "rulesEvaluated": [
+        "loudness.integrated",
+        "loudness.true_peak",
+        "silence",
+        "clipping"
+      ],
+      "findings": [
+        {
+          "rule": "loudness.integrated",
+          "severity": "error",
+          "message": "Integrated loudness -21.4 LUFS outside -23.0 \u002B/- 0.5 LU."
+        },
+        {
+          "rule": "loudness.true_peak",
+          "severity": "error",
+          "message": "True peak -0.3 dBTP exceeds -1.0 dBTP.",
+          "startSeconds": 1023.412,
+          "timecode": "00:17:03.412",
+          "channel": 1,
+          "measured": -0.3,
+          "limit": -1
+        },
+        {
+          "rule": "silence",
+          "severity": "warning",
+          "message": "Silence gap of 4.12 s below -70 dBFS (max 3 s).",
+          "startSeconds": 1900.02,
+          "endSeconds": 1904.14,
+          "timecode": "00:31:40.020"
+        }
+      ]
+    },
+    {
+      "file": "clean.wav",
+      "profile": "ebu-r128",
+      "passed": true,
+      "sampleRate": 48000,
+      "channels": 2,
+      "bitDepth": 24,
+      "durationSeconds": 60,
+      "measurements": {
+        "integratedLoudness": -23,
+        "maxMomentary": -19.8,
+        "maxShortTerm": -21,
+        "loudnessRange": 5.2,
+        "truePeak": -1.5,
+        "samplePeak": -1.6,
+        "phaseCorrelation": 0.95,
+        "maxDcOffset": -96.5
+      },
+      "rulesEvaluated": [
+        "loudness.integrated",
+        "loudness.true_peak",
+        "silence",
+        "clipping"
+      ],
+      "findings": []
+    }
+  ]
+}

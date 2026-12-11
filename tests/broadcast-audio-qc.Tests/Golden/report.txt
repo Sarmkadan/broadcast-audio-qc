@@ -1,0 +1,15 @@
+mix.wav  [ebu-r128]  FAIL
+  48000 Hz, 2 ch, 24-bit, 00:42:10.000
+  Integrated -21.4 LUFS | LRA 7.9 LU | True peak -0.3 dBTP | Sample peak -0.4 dBFS
+  Max momentary -12.1 LUFS | Max short-term -15.6 LUFS | Correlation 0.81 | DC -88.0 dBFS
+  ERROR loudness.integrated: Integrated loudness -21.4 LUFS outside -23.0 +/- 0.5 LU.
+  ERROR 00:17:03.412 (TC 10:17:03:10) loudness.true_peak: True peak -0.3 dBTP exceeds -1.0 dBTP.
+  WARN  00:31:40.020 (TC 10:31:40:00) silence: Silence gap of 4.12 s below -70 dBFS (max 3 s).
+
+clean.wav  [ebu-r128]  PASS
+  48000 Hz, 2 ch, 24-bit, 00:01:00.000
+  Integrated -23.0 LUFS | LRA 5.2 LU | True peak -1.5 dBTP | Sample peak -1.6 dBFS
+  Max momentary -19.8 LUFS | Max short-term -21.0 LUFS | Correlation 0.95 | DC -96.5 dBFS
+  No findings.
+
+2 file(s) checked, 1 failed.

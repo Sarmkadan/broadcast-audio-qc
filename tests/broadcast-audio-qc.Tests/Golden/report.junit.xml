@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites name="audioqc" tests="8" failures="2" errors="0">
+  <testsuite name="mix.wav [ebu-r128]" tests="4" failures="2" errors="0" skipped="0" time="0">
+    <properties>
+      <property name="sample_rate" value="48000" />
+      <property name="channels" value="2" />
+      <property name="bit_depth" value="24" />
+      <property name="duration_seconds" value="2530.00" />
+      <property name="integrated_lufs" value="-21.40" />
+      <property name="lra_lu" value="7.90" />
+      <property name="true_peak_dbtp" value="-0.30" />
+      <property name="sample_peak_dbfs" value="-0.40" />
+      <property name="max_momentary_lufs" value="-12.10" />
+      <property name="max_short_term_lufs" value="-15.60" />
+      <property name="correlation" value="0.81" />
+      <property name="max_dc_dbfs" value="-88.00" />
+    </properties>
+    <testcase classname="mix.wav" name="loudness.integrated">
+      <failure message="Integrated loudness -21.4 LUFS outside -23.0 +/- 0.5 LU." type="loudness.integrated">ERROR: Integrated loudness -21.4 LUFS outside -23.0 +/- 0.5 LU.</failure>
+    </testcase>
+    <testcase classname="mix.wav" name="loudness.true_peak">
+      <failure message="True peak -0.3 dBTP exceeds -1.0 dBTP." type="loudness.true_peak">00:17:03.412 (TC 10:17:03:10) ERROR: True peak -0.3 dBTP exceeds -1.0 dBTP.</failure>
+    </testcase>
+    <testcase classname="mix.wav" name="silence">
+      <system-out>00:31:40.020 (TC 10:31:40:00) WARNING: Silence gap of 4.12 s below -70 dBFS (max 3 s).</system-out>
+    </testcase>
+    <testcase classname="mix.wav" name="clipping" />
+  </testsuite>
+  <testsuite name="clean.wav [ebu-r128]" tests="4" failures="0" errors="0" skipped="0" time="0">
+    <properties>
+      <property name="sample_rate" value="48000" />
+      <property name="channels" value="2" />
+      <property name="bit_depth" value="24" />
+      <property name="duration_seconds" value="60.00" />
+      <property name="integrated_lufs" value="-23.00" />
+      <property name="lra_lu" value="5.20" />
+      <property name="true_peak_dbtp" value="-1.50" />
+      <property name="sample_peak_dbfs" value="-1.60" />
+      <property name="max_momentary_lufs" value="-19.80" />
+      <property name="max_short_term_lufs" value="-21.00" />
+      <property name="correlation" value="0.95" />
+      <property name="max_dc_dbfs" value="-96.50" />
+    </properties>
+    <testcase classname="clean.wav" name="loudness.integrated" />
+    <testcase classname="clean.wav" name="loudness.true_peak" />
+    <testcase classname="clean.wav" name="silence" />
+    <testcase classname="clean.wav" name="clipping" />
+  </testsuite>
+</testsuites>
