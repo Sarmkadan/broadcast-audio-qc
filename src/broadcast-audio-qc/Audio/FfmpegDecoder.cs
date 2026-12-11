@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text;
 
@@ -17,12 +18,87 @@ public sealed class FfmpegDecoder
         _ffmpegPath = string.IsNullOrWhiteSpace(ffmpegPath) ? "ffmpeg" : ffmpegPath;
     }
 
-    /// <summary>Returns true for file extensions that are read natively without ffmpeg.</summary>
+    /// <summary>
+    /// Returns true when <see cref="AudioSource"/> can read the file without ffmpeg: a RIFF, RF64 or BW64 container
+    /// whose <c>fmt </c> chunk is PCM or IEEE float. The decision is taken from the content when the file can be opened;
+    /// the extension is consulted only when the file is missing or cannot be read. Never throws for I/O errors.
+    /// </summary>
     public static bool IsNativeWav(string path)
     {
-        var ext = Path.GetExtension(path).ToUpperInvariant();
-        return ext is ".WAV" or ".BWF" or ".RF64" or ".W64" or ".WAVE";
+        byte[] head;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            head = new byte[ProbeBytes];
+            var total = 0;
+            int read;
+            while (total < head.Length && (read = stream.Read(head, total, head.Length - total)) > 0)
+            {
+                total += read;
+            }
+
+            head = head[..total];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            var ext = Path.GetExtension(path).ToUpperInvariant();
+            return ext is ".WAV" or ".BWF" or ".RF64" or ".WAVE";
+        }
+
+        return HasNativeFormat(head);
     }
+
+    private const int ProbeBytes = 64 * 1024;
+
+    private static bool HasNativeFormat(ReadOnlySpan<byte> head)
+    {
+        if (!(HasTag(head, 0, "RIFF"u8) || HasTag(head, 0, "RF64"u8) || HasTag(head, 0, "BW64"u8))
+            || !HasTag(head, 8, "WAVE"u8))
+        {
+            return false;
+        }
+
+        long pos = 12;
+        while (pos + 8 <= head.Length)
+        {
+            var offset = (int)pos;
+            if (HasTag(head, offset, "fmt "u8))
+            {
+                return IsPcmOrFloatFmt(head[(offset + 8)..]);
+            }
+
+            var size = BinaryPrimitives.ReadUInt32LittleEndian(head[(offset + 4)..]);
+            pos += 8 + size + (size & 1);
+        }
+
+        return false;
+    }
+
+    /// <summary>Checks the <c>fmt </c> payload: tag 1 or 3, or WAVE_FORMAT_EXTENSIBLE whose sub-format GUID is PCM or float.</summary>
+    private static bool IsPcmOrFloatFmt(ReadOnlySpan<byte> fmt)
+    {
+        if (fmt.Length < 2)
+        {
+            return false;
+        }
+
+        var tag = BinaryPrimitives.ReadUInt16LittleEndian(fmt);
+        if (tag is 1 or 3)
+        {
+            return true;
+        }
+
+        if (tag != 0xFFFE || fmt.Length < 28)
+        {
+            return false;
+        }
+
+        var subFormat = BinaryPrimitives.ReadUInt32LittleEndian(fmt[24..]);
+        return subFormat is 1 or 3;
+    }
+
+    private static bool HasTag(ReadOnlySpan<byte> bytes, int offset, ReadOnlySpan<byte> tag) =>
+        bytes.Length >= offset + tag.Length && bytes.Slice(offset, tag.Length).SequenceEqual(tag);
 
     /// <summary>Builds the ffmpeg argument list used for decoding.</summary>
     public static IReadOnlyList<string> BuildArguments(string inputPath) =>
