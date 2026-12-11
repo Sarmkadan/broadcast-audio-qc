@@ -105,28 +105,34 @@ public sealed class QcChecker(DeliveryProfile profile)
     private void EvaluateFormat(AudioFormat format, double duration, List<Finding> findings, List<string> rules)
     {
         var r = _profile.Format;
-        rules.Add("format.sample_rate");
-        if (r.SampleRates.Count > 0 && !r.SampleRates.Contains(format.SampleRate))
+        if (r.SampleRates.Count > 0)
         {
-            findings.Add(new Finding
+            rules.Add("format.sample_rate");
+            if (!r.SampleRates.Contains(format.SampleRate))
             {
-                Rule = "format.sample_rate",
-                Severity = r.Severity,
-                Message = string.Create(CultureInfo.InvariantCulture, $"Sample rate {format.SampleRate} Hz not allowed (expected {string.Join("/", r.SampleRates)})."),
-                Measured = format.SampleRate,
-            });
+                findings.Add(new Finding
+                {
+                    Rule = "format.sample_rate",
+                    Severity = r.Severity,
+                    Message = string.Create(CultureInfo.InvariantCulture, $"Sample rate {format.SampleRate} Hz not allowed (expected {string.Join("/", r.SampleRates)})."),
+                    Measured = format.SampleRate,
+                });
+            }
         }
 
-        rules.Add("format.channels");
-        if (r.Channels.Count > 0 && !r.Channels.Contains(format.Channels))
+        if (r.Channels.Count > 0)
         {
-            findings.Add(new Finding
+            rules.Add("format.channels");
+            if (!r.Channels.Contains(format.Channels))
             {
-                Rule = "format.channels",
-                Severity = r.Severity,
-                Message = string.Create(CultureInfo.InvariantCulture, $"Channel layout of {format.Channels} channels not allowed (expected {string.Join("/", r.Channels)})."),
-                Measured = format.Channels,
-            });
+                findings.Add(new Finding
+                {
+                    Rule = "format.channels",
+                    Severity = r.Severity,
+                    Message = string.Create(CultureInfo.InvariantCulture, $"Channel layout of {format.Channels} channels not allowed (expected {string.Join("/", r.Channels)})."),
+                    Measured = format.Channels,
+                });
+            }
         }
 
         if (r.MinBitDepth is { } minBits)
