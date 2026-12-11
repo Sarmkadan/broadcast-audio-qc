@@ -10,6 +10,16 @@ namespace BroadcastAudioQc.Audio;
 public sealed class AudioSource : IDisposable
 {
     private const uint UnknownSize = 0xFFFFFFFF;
+
+    /// <summary>Largest channel count accepted from a <c>fmt </c> chunk; larger values are rejected before any per-channel allocation.</summary>
+    public const int MaxChannels = 256;
+
+    /// <summary>Lowest sample rate in Hz accepted from a <c>fmt </c> chunk.</summary>
+    public const int MinSampleRate = 1000;
+
+    /// <summary>Highest sample rate in Hz accepted from a <c>fmt </c> chunk.</summary>
+    public const int MaxSampleRate = 768000;
+
     private static readonly Guid PcmSubFormat = new("00000001-0000-0010-8000-00aa00389b71");
     private static readonly Guid FloatSubFormat = new("00000003-0000-0010-8000-00aa00389b71");
 
@@ -322,9 +332,9 @@ public sealed class AudioSource : IDisposable
         };
 
         var valid = encoding == SampleEncoding.Pcm ? bits is 8 or 16 or 24 or 32 : bits is 32 or 64;
-        if (!valid || channels == 0 || rate <= 0)
+        if (!valid || channels == 0 || channels > MaxChannels || rate < MinSampleRate || rate > MaxSampleRate)
         {
-            throw new NotSupportedException($"Unsupported sample layout: {bits}-bit {encoding}, {channels} ch, {rate} Hz.");
+            throw new NotSupportedException($"Unsupported sample layout: {bits}-bit {encoding}, {channels} ch, {rate} Hz (supported: 1-{MaxChannels} channels, {MinSampleRate}-{MaxSampleRate} Hz).");
         }
 
         Format = new AudioFormat(rate, channels, bits, encoding);
