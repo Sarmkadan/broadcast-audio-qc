@@ -23,13 +23,20 @@ public enum ReportFormat
 /// <summary>Renders <see cref="QcReport"/> instances as text, JSON or JUnit XML.</summary>
 public static class ReportFormatter
 {
+    /// <summary>Version of the JSON payload shape; increases only on breaking changes.</summary>
+    private const int SchemaVersion = 1;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        Converters =
+        {
+            new JsonStringEnumConverter(JsonNamingPolicy.CamelCase),
+            new UnmeasurableAsNullConverter(),
+            new NullableUnmeasurableAsNullConverter(),
+        },
     };
 
     /// <summary>Parses a format name (case-insensitive).</summary>
@@ -86,6 +93,7 @@ public static class ReportFormatter
         ArgumentNullException.ThrowIfNull(reports);
         var payload = new
         {
+            SchemaVersion,
             passed = reports.All(r => r.Passed),
             reports = reports.Select(r => new
             {
@@ -98,6 +106,7 @@ public static class ReportFormatter
                 r.DurationSeconds,
                 r.TimeReferenceSeconds,
                 r.Measurements,
+                RulesEvaluated = r.RulesEvaluated,
                 Findings = r.Findings.Select(f => new
                 {
                     f.Rule,
@@ -172,4 +181,42 @@ public static class ReportFormatter
     };
 
     private static string Num(double v) => double.IsNegativeInfinity(v) ? "-inf" : v.ToString("0.0", CultureInfo.InvariantCulture);
+
+    /// <summary>Writes non-finite doubles (NaN, infinities) as JSON null so that numeric fields stay numeric.</summary>
+    private sealed class UnmeasurableAsNullConverter : JsonConverter<double>
+    {
+        public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.GetDouble();
+
+        public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
+        {
+            if (double.IsFinite(value))
+            {
+                writer.WriteNumberValue(value);
+            }
+            else
+            {
+                writer.WriteNullValue();
+            }
+        }
+    }
+
+    /// <summary>Nullable counterpart of <see cref="UnmeasurableAsNullConverter"/>; a null value is still omitted by the options.</summary>
+    private sealed class NullableUnmeasurableAsNullConverter : JsonConverter<double?>
+    {
+        public override double? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType == JsonTokenType.Null ? null : reader.GetDouble();
+
+        public override void Write(Utf8JsonWriter writer, double? value, JsonSerializerOptions options)
+        {
+            if (value is { } v && double.IsFinite(v))
+            {
+                writer.WriteNumberValue(v);
+            }
+            else
+            {
+                writer.WriteNullValue();
+            }
+        }
+    }
 }

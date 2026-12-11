@@ -113,6 +113,17 @@ audioqc check episode.wav --profile ./house-style.yaml
 
 Severities are `error` (fails the check), `warning` and `info`.
 
+### JSON output
+
+`--format json` writes one object: `schemaVersion` (currently `1`), `passed` (all files pass) and `reports`,
+one entry per file with `file`, `profile`, `passed`, format fields, `measurements`, `rulesEvaluated` and `findings`.
+
+- Measurements are always present. A value that cannot be measured (silence, files too short for a gated
+  measurement, NaN or infinity) is written as `null`, never as a string, so each field is a number or `null`.
+- `rulesEvaluated` lists the rule ids that were run for the file. A rule missing from this list was not evaluated.
+- Optional finding and report fields (`startSeconds`, `timecode`, `channel`, `measured`, `limit`, `timeReferenceSeconds`)
+  are omitted when they have no value.
+
 ## Accuracy
 
 The test suite generates reference signals following the EBU Tech 3341 / 3342 approach (stereo 1 kHz
