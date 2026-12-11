@@ -110,6 +110,12 @@ public static class Timecode
             seconds = 0;
         }
 
+        const double max = 99 * 3600 + 3599 + 0.999;
+        if (seconds > max || double.IsPositiveInfinity(seconds))
+        {
+            return ">99:59:59.999";
+        }
+
         var ms = (long)Math.Round(seconds * 1000.0);
         var h = ms / 3_600_000;
         var m = ms / 60_000 % 60;
