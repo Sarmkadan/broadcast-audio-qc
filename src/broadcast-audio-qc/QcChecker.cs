@@ -14,11 +14,17 @@ public sealed class QcChecker(DeliveryProfile profile)
 {
     private readonly DeliveryProfile _profile = profile ?? throw new ArgumentNullException(nameof(profile));
 
-    /// <summary>Checks a file on disk; non-WAV inputs are decoded through ffmpeg when <paramref name="ffmpeg"/> is given.</summary>
-    public QcReport CheckFile(string path, FfmpegDecoder? ffmpeg = null)
+    /// <summary>
+    /// Checks a file on disk; non-WAV inputs are decoded through ffmpeg when <paramref name="ffmpeg"/> is given.
+    /// The returned report's <see cref="QcReport.File"/> is <paramref name="path"/> exactly as supplied (relative paths stay relative).
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="path"/> is null, empty or white space.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled; the file handle is released before the exception propagates.</exception>
+    public QcReport CheckFile(string path, FfmpegDecoder? ffmpeg = null, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
         using var source = FfmpegDecoder.IsNativeWav(path) || ffmpeg is null ? AudioSource.Open(path) : ffmpeg.Open(path);
-        return Check(source);
+        return Check(source, cancellationToken) with { File = path };
     }
 
     /// <summary>Checks an open audio source.</summary>
