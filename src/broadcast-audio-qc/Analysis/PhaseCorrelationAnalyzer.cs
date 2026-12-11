@@ -5,7 +5,9 @@ namespace BroadcastAudioQc.Analysis;
 /// <summary>
 /// Pearson correlation between the first two channels (L/R), overall and in fixed windows. Values near -1
 /// indicate polarity inversion that collapses in mono. Mono input is reported as fully correlated.
-/// Windows where both channels are below -60 dBFS RMS are ignored.
+/// Windows where both channels are below -60 dBFS RMS are ignored. A trailing remainder shorter than half the
+/// window length is excluded from <see cref="Windows"/> (it still counts toward the overall correlation), because
+/// a correlation estimated from a handful of samples is noise.
 /// </summary>
 public sealed class PhaseCorrelationAnalyzer : IAudioAnalyzer
 {
@@ -113,7 +115,7 @@ public sealed class PhaseCorrelationAnalyzer : IAudioAnalyzer
         _totalLr += _lr;
         _totalLl += _ll;
         _totalRr += _rr;
-        if (Math.Max(_ll, _rr) / _fill > QuietEnergy && Correlate(_lr, _ll, _rr) is { } r)
+        if (_fill * 2 >= _windowLength && Math.Max(_ll, _rr) / _fill > QuietEnergy && Correlate(_lr, _ll, _rr) is { } r)
         {
             var start = (double)_windowStartFrame / _sampleRate;
             _windows.Add(new TimedEvent(start, start + ((double)_fill / _sampleRate), null, r));

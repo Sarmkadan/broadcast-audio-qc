@@ -181,6 +181,55 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public void Phase_ShortTrailingRemainder_IsNotReportedAsWindow()
+    {
+        var tail = new float[20];
+        for (var i = 0; i < 10; i++)
+        {
+            tail[2 * i] = 0.1f * (float)Math.Sin(i + 1);
+            tail[(2 * i) + 1] = -tail[2 * i];
+        }
+
+        var p = Signals.Run(new PhaseCorrelationAnalyzer(), Signals.Concat(Signals.Sine(440, -20, 2), tail));
+        Assert.Equal(2, p.Windows.Count);
+        Assert.True(p.MinimumCorrelation > 0.99);
+        Assert.True(p.OverallCorrelation < 1.0);
+        Assert.True(p.OverallCorrelation > 0.99);
+    }
+
+    [Fact]
+    public void Phase_TrailingRemainderOfHalfWindowOrMore_IsReported()
+    {
+        var signal = Signals.Sine(440, -20, 2.6);
+        for (var i = 1; i < signal.Length; i += 2)
+        {
+            signal[i] = -signal[i];
+        }
+
+        var p = Signals.Run(new PhaseCorrelationAnalyzer(), signal);
+        Assert.Equal(3, p.Windows.Count);
+        var last = p.Windows[2];
+        Assert.Equal(2.0, last.StartSeconds, 6);
+        Assert.Equal(2.6, last.EndSeconds, 6);
+        Assert.Equal(-1.0, last.Value, 6);
+    }
+
+    [Fact]
+    public void Phase_FileShorterThanHalfWindow_FallsBackToOverall()
+    {
+        var signal = Signals.Sine(440, -20, 0.3);
+        for (var i = 1; i < signal.Length; i += 2)
+        {
+            signal[i] = -signal[i];
+        }
+
+        var p = Signals.Run(new PhaseCorrelationAnalyzer(), signal);
+        Assert.Empty(p.Windows);
+        Assert.Equal(p.OverallCorrelation, p.MinimumCorrelation);
+        Assert.Equal(-1.0, p.OverallCorrelation, 6);
+    }
+
+    [Fact]
     public void Phase_MonoSource_IsNotApplicable()
     {
         var p = Signals.Run(new PhaseCorrelationAnalyzer(), Signals.Sine(440, -20, 1, channels: 1), channels: 1);
