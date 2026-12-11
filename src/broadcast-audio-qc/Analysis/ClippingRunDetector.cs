@@ -17,12 +17,15 @@ public sealed class ClippingRunDetector : IAudioAnalyzer
     /// <summary>Creates a detector.</summary>
     /// <param name="threshold">Linear absolute level treated as clipped (default 0.999, about -0.01 dBFS).</param>
     /// <param name="minRunLength">Minimum number of consecutive clipped samples that counts as a clip event.</param>
-    public ClippingRunDetector(double threshold = 0.999, int minRunLength = 3)
+    /// <param name="maxEvents">Maximum number of runs stored in <see cref="Events"/>; later runs are still counted in <see cref="TotalRuns"/>.</param>
+    public ClippingRunDetector(double threshold = 0.999, int minRunLength = 3, int maxEvents = 10_000)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(threshold);
         ArgumentOutOfRangeException.ThrowIfLessThan(minRunLength, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxEvents, 1);
         Threshold = threshold;
         MinRunLength = minRunLength;
+        MaxEvents = maxEvents;
     }
 
     /// <inheritdoc />
@@ -34,8 +37,14 @@ public sealed class ClippingRunDetector : IAudioAnalyzer
     /// <summary>Gets the minimum run length.</summary>
     public int MinRunLength { get; }
 
-    /// <summary>Gets detected clip runs; <see cref="TimedEvent.Value"/> holds the run length in samples.</summary>
+    /// <summary>Gets the maximum number of runs kept in <see cref="Events"/>.</summary>
+    public int MaxEvents { get; }
+
+    /// <summary>Gets detected clip runs, at most <see cref="MaxEvents"/>, in start order; <see cref="TimedEvent.Value"/> holds the run length in samples.</summary>
     public IReadOnlyList<TimedEvent> Events => _events;
+
+    /// <summary>Gets the number of qualifying runs, including those not kept in <see cref="Events"/>.</summary>
+    public long TotalRuns { get; private set; }
 
     /// <summary>Gets the total number of clipped samples belonging to qualifying runs.</summary>
     public long ClippedSamples { get; private set; }
@@ -50,6 +59,7 @@ public sealed class ClippingRunDetector : IAudioAnalyzer
         _frame = 0;
         _events.Clear();
         ClippedSamples = 0;
+        TotalRuns = 0;
     }
 
     /// <inheritdoc />
@@ -99,6 +109,12 @@ public sealed class ClippingRunDetector : IAudioAnalyzer
         }
 
         ClippedSamples += length;
+        TotalRuns++;
+        if (_events.Count >= MaxEvents)
+        {
+            return;
+        }
+
         var start = (double)_runStart[channel] / _sampleRate;
         _events.Add(new TimedEvent(start, start + ((double)length / _sampleRate), channel, length));
     }

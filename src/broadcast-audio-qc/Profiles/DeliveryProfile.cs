@@ -135,6 +135,9 @@ public sealed class ClippingRules
 
     /// <summary>Gets or sets the severity.</summary>
     public Severity Severity { get; set; } = Severity.Error;
+
+    /// <summary>Gets or sets how many individual clip runs are listed as findings; further runs are summarised in one finding. Values below 0 list none.</summary>
+    public int MaxFindings { get; set; } = 20;
 }
 
 /// <summary>Silence gap settings.</summary>

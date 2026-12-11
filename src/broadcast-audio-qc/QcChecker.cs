@@ -238,8 +238,10 @@ public sealed class QcChecker(DeliveryProfile profile)
     private void EvaluateClipping(ClippingRunDetector clipping, List<Finding> findings, List<string> rules)
     {
         rules.Add("clipping");
-        foreach (var e in clipping.Events)
+        var listed = Math.Min(clipping.Events.Count, Math.Max(0, _profile.Clipping.MaxFindings));
+        for (var i = 0; i < listed; i++)
         {
+            var e = clipping.Events[i];
             findings.Add(new Finding
             {
                 Rule = "clipping",
@@ -250,6 +252,18 @@ public sealed class QcChecker(DeliveryProfile profile)
                 Channel = e.Channel,
                 Measured = e.Value,
                 Limit = _profile.Clipping.MinRun,
+            });
+        }
+
+        if (clipping.TotalRuns > listed)
+        {
+            var remaining = clipping.TotalRuns - listed;
+            findings.Add(new Finding
+            {
+                Rule = "clipping",
+                Severity = _profile.Clipping.Severity,
+                Message = string.Create(CultureInfo.InvariantCulture, $"{remaining} further clipping runs not listed ({clipping.TotalRuns} runs, {clipping.ClippedSamples} clipped samples in total)."),
+                Measured = clipping.TotalRuns,
             });
         }
     }
